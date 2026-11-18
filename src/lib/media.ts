@@ -120,3 +120,14 @@ export async function uploadRecording(blob: Blob, title: string, duration: numbe
 	log('saved', name);
 	return name;
 }
+
+export async function transcribeRecording(name: string): Promise<void> {
+	log('transcribing', name);
+	const res = await fetch(`/api/recordings/${encodeURIComponent(name)}/transcribe`, { method: 'POST' });
+	if (!res.ok) {
+		const message = `Transcribe failed: ${res.status} ${await res.text()}`;
+		console.error('[media]', message);
+		throw new Error(message);
+	}
+	log('transcribed', name);
+}

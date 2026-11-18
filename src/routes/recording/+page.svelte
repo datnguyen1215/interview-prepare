@@ -3,7 +3,7 @@
 	import CheckRow from '#lib/CheckRow.svelte';
 	import Studio from '#lib/Studio.svelte';
 	import { useDevices } from '#lib/devices.svelte.js';
-	import { startRecording, uploadRecording } from '#lib/media.js';
+	import { startRecording, transcribeRecording, uploadRecording } from '#lib/media.js';
 	import { clock } from '#lib/transcript.js';
 	import type { PageProps } from './$types';
 
@@ -49,8 +49,9 @@
 		phase = 'saving';
 		const duration = Math.floor((Date.now() - startedAt) / 1000);
 		log('stop', { reason, duration });
+		let name: string | undefined;
 		try {
-			const name = await uploadRecording(await session.stop(), 'recording', duration);
+			name = await uploadRecording(await session.stop(), 'recording', duration);
 			log('saved', { name });
 		} catch (e) {
 			console.error('[recording] save failed', e);
@@ -61,6 +62,20 @@
 		await invalidateAll();
 		phase = 'setup';
 		log('back to setup', { recordings: data.recordings.length });
+		if (name) await transcript(name);
+	}
+
+	async function transcript(name: string) {
+		status = 'Transcribing...';
+		try {
+			await transcribeRecording(name);
+			status = '';
+			log('transcript saved', { name });
+		} catch (e) {
+			console.error('[recording] transcribe failed', e);
+			status = `Error: ${message(e)}`;
+		}
+		await invalidateAll();
 	}
 </script>
 

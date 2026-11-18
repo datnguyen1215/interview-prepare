@@ -2,7 +2,7 @@ const URL = 'http://127.0.0.1:8790/transcribe';
 
 const log = (...args: unknown[]) => console.log(new Date().toISOString(), '[stt]', ...args);
 
-export async function transcribe(body: ArrayBuffer): Promise<string> {
+export async function transcribe(body: ArrayBuffer | Uint8Array<ArrayBuffer>): Promise<string> {
 	log('transcribe start', { bytes: body.byteLength });
 	const t0 = Date.now();
 	let res: Response;

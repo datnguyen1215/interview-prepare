@@ -469,7 +469,7 @@ test('the call view shows the shared screen', async ({ page }) => {
 });
 
 // Lives in this file so it runs serially with the library count test above; it writes to the real recordings/ dir.
-test('/recording records the shared screen and the saved file appears in the library', async ({ page }) => {
+test('/recording records the shared screen and the saved file appears in the library', async ({ page, recordings }) => {
 	const before = new Set(fs.readdirSync('recordings'));
 	const ownFiles = () => fs.readdirSync('recordings').filter((f) => !before.has(f));
 	await page.route((url) => url.pathname === '/api/recordings', (route) => route.continue());
@@ -486,11 +486,15 @@ test('/recording records the shared screen and the saved file appears in the lib
 		await expect(page.locator('.timer')).not.toHaveText('0:00');
 		await page.getByRole('button', { name: '■ Stop' }).click();
 
-		const card = page.locator('.lib .card', { hasText: 'recording' });
+		await expect.poll(ownFiles).toHaveLength(1);
+		const card = page.locator('.lib .card', { has: page.locator(`input[value="${ownFiles()[0]}"]`) });
 		await expect(card).toHaveCount(1);
 		await expect(card.locator('.dur')).toHaveText(/^0:0[2-4]$/);
 		await expect(shareButton(page)).toBeVisible();
-		expect(ownFiles()).toHaveLength(1);
+		await expect(page.locator('.status')).toHaveCount(0);
+		expect(recordings.map((r) => [r.method, new URL(r.url).pathname])).toEqual([
+			['POST', `/api/recordings/${ownFiles()[0]}/transcribe`]
+		]);
 
 		page.once('dialog', (d) => d.accept());
 		await card.getByRole('button', { name: 'Delete recording' }).click();
@@ -499,4 +503,22 @@ test('/recording records the shared screen and the saved file appears in the lib
 	} finally {
 		ownFiles().forEach((f) => fs.rmSync(path.join('recordings', f), { force: true }));
 	}
+});
+
+test('/recording keeps the recording and shows the error when transcription fails', async ({ page, recordings }) => {
+	const message = 'transcribe failed: STT server not reachable at 127.0.0.1:8790; start it with stt/run.sh';
+	await page.route(/\/api\/recordings\/[^/]+\/transcribe$/, (route) => {
+		recordings.push({ method: 'POST', url: route.request().url(), body: null });
+		return route.fulfill({ status: 502, json: { message } });
+	});
+	await page.goto('/recording');
+	await expectDevicesReady(page);
+	await shareScreen(page);
+	await page.getByRole('button', { name: '● Start recording' }).click();
+	await page.waitForTimeout(1000);
+	await page.getByRole('button', { name: '■ Stop' }).click();
+
+	await expect(page.locator('.status')).toHaveText(`Error: Transcribe failed: 502 ${JSON.stringify({ message })}`);
+	expect(recordings.map((r) => new URL(r.url).pathname)).toEqual(['/api/recordings', '/api/recordings/test.webm/transcribe']);
+	expect(recordings.filter((r) => r.method === 'DELETE')).toEqual([]);
 });

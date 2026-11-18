@@ -1,7 +1,10 @@
+import { execFile } from 'node:child_process';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
+import { promisify } from 'node:util';
 import { error } from '@sveltejs/kit';
 
 export const DIR = path.resolve('recordings');
@@ -76,4 +79,25 @@ export function transcriptPath(name: string): string {
 	const file = sidecarOf(recordingPath(name));
 	if (!fs.existsSync(file)) error(404, `transcript not found: ${name}`);
 	return file;
+}
+
+// The STT server only takes 16 kHz mono WAV. Written to a file: piped WAV has no data length.
+export async function recordingWav(name: string): Promise<Buffer<ArrayBuffer>> {
+	const file = recordingPath(name);
+	const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'recording-wav-'));
+	const wav = path.join(tmp, 'audio.wav');
+	const args = ['-nostdin', '-v', 'error', '-i', file, '-vn', '-ac', '1', '-ar', '16000', wav];
+	log('extract wav start', name);
+	const t0 = Date.now();
+	try {
+		await promisify(execFile)('/usr/bin/ffmpeg', args).catch((e: Error & { stderr?: string }) => {
+			log('extract wav failed', name, e.stderr || String(e));
+			throw new Error(`ffmpeg could not extract audio from ${name}: ${e.stderr?.trim() || e.message}`);
+		});
+		const audio = fs.readFileSync(wav);
+		log('extract wav done', name, audio.length, 'bytes', Date.now() - t0, 'ms');
+		return audio as Buffer<ArrayBuffer>;
+	} finally {
+		fs.rmSync(tmp, { recursive: true, force: true });
+	}
 }

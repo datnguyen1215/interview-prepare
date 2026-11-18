@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -56,5 +57,22 @@ describe('transcript sidecars', () => {
 		expect(() => rec.saveTranscript('../escape.webm', 'x')).toThrow();
 		expect(() => rec.saveTranscript('missing.webm', 'x')).toThrow();
 		expect(() => rec.transcriptPath('../escape.webm')).toThrow();
+	});
+});
+
+describe('recordingWav', () => {
+	it('extracts 16 kHz mono WAV from a webm', async () => {
+		const src = path.join(tmp, 'tone.webm');
+		execFileSync('/usr/bin/ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'sine=d=1', '-ac', '2', '-c:a', 'libopus', src]);
+		const name = await rec.saveRecording(new Blob([fs.readFileSync(src)]).stream(), 'tone', 1);
+		const wav = await rec.recordingWav(name);
+		expect(wav.toString('ascii', 0, 4)).toBe('RIFF');
+		expect(wav.readUInt16LE(22)).toBe(1);
+		expect(wav.readUInt32LE(24)).toBe(16000);
+		expect(wav.readUInt32LE(4)).toBe(wav.length - 8);
+	});
+
+	it('fails loud on a file ffmpeg cannot read', async () => {
+		await expect(rec.recordingWav(await makeRecording('junk'))).rejects.toThrow(/ffmpeg could not extract audio/);
 	});
 });
