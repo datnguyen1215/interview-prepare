@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import path from 'node:path';
 import type { Page, Route } from '@playwright/test';
 import { test, expect, type RecordedRequest } from './fixtures';
 
@@ -465,4 +466,37 @@ test('the call view shows the shared screen', async ({ page }) => {
 			})
 		)
 		.toEqual({ same: true, live: 'live', width: true });
+});
+
+// Lives in this file so it runs serially with the library count test above; it writes to the real recordings/ dir.
+test('/recording records the shared screen and the saved file appears in the library', async ({ page }) => {
+	const before = new Set(fs.readdirSync('recordings'));
+	const ownFiles = () => fs.readdirSync('recordings').filter((f) => !before.has(f));
+	await page.route((url) => url.pathname === '/api/recordings', (route) => route.continue());
+	try {
+		await page.goto('/recording');
+		await expectDevicesReady(page);
+		const start = page.getByRole('button', { name: '● Start recording' });
+		await expect(start).toBeDisabled();
+		await expect(page.getByLabel('Job post')).toHaveCount(0);
+		await shareScreen(page);
+
+		await start.click();
+		await page.waitForTimeout(2000);
+		await expect(page.locator('.timer')).not.toHaveText('0:00');
+		await page.getByRole('button', { name: '■ Stop' }).click();
+
+		const card = page.locator('.lib .card', { hasText: 'recording' });
+		await expect(card).toHaveCount(1);
+		await expect(card.locator('.dur')).toHaveText(/^0:0[2-4]$/);
+		await expect(shareButton(page)).toBeVisible();
+		expect(ownFiles()).toHaveLength(1);
+
+		page.once('dialog', (d) => d.accept());
+		await card.getByRole('button', { name: 'Delete recording' }).click();
+		await expect(card).toHaveCount(0);
+		expect(ownFiles()).toEqual([]);
+	} finally {
+		ownFiles().forEach((f) => fs.rmSync(path.join('recordings', f), { force: true }));
+	}
 });

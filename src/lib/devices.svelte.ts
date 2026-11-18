@@ -4,7 +4,7 @@ import { findCamera, findSystemDevice, NO_SYSTEM_INPUT, RAW_AUDIO, SYSTEM_SETUP 
 export type CheckName = 'camera' | 'microphone' | 'system' | 'screen';
 export type Check = { label: string; state: 'pending' | 'ok' | 'fail'; detail: string; level?: number; fix?: string };
 
-export const SCREEN_PENDING = 'Not shared';
+const SCREEN_PENDING = 'Not shared';
 
 const log = (...args: unknown[]) => console.log('[devices]', ...args);
 const describe = (s: MediaStream) =>
@@ -34,6 +34,7 @@ export function useDevices() {
 	let camera = $state.raw<MediaStream | undefined>();
 	let mic = $state.raw<MediaStream | undefined>();
 	let system = $state.raw<MediaStream | undefined>();
+	let screen = $state.raw<MediaStream | undefined>();
 
 	async function acquire(name: CheckName, fn: () => Promise<MediaStream>): Promise<MediaStream | undefined> {
 		try {
@@ -44,6 +45,25 @@ export function useDevices() {
 			const cause = (e as Error).cause as Error | undefined;
 			checks[name] = { ...checks[name], state: 'fail', detail: cause?.message ?? (e as Error).message };
 		}
+	}
+
+	async function share() {
+		log('share screen clicked');
+		const display = await acquire('screen', () => navigator.mediaDevices.getDisplayMedia({ video: true }));
+		if (!display) return console.error('[devices] screen share failed:', checks.screen.detail);
+		// Call.svelte and /recording replace this handler, so stopping mid-session ends that session instead.
+		display.getVideoTracks()[0].onended = () => {
+			log('screen share ended by browser before start');
+			releaseScreen();
+		};
+		screen = display;
+	}
+
+	function releaseScreen() {
+		log('releasing screen share', { shared: !!screen });
+		screen?.getTracks().forEach((t) => t.stop());
+		screen = undefined;
+		checks.screen = { ...checks.screen, state: 'pending', detail: SCREEN_PENDING };
 	}
 
 	function meter(ac: AudioContext, stream: MediaStream, name: 'microphone' | 'system') {
@@ -78,13 +98,14 @@ export function useDevices() {
 			log('releasing devices');
 			cancelAnimationFrame(frame);
 			ac.close();
-			[camera, mic, system].forEach((s) => s?.getTracks().forEach((t) => t.stop()));
+			[camera, mic, system, screen].forEach((s) => s?.getTracks().forEach((t) => t.stop()));
 		};
 	});
 
 	return {
 		checks,
-		acquire,
+		share,
+		releaseScreen,
 		get ready() {
 			return ready;
 		},
@@ -96,6 +117,9 @@ export function useDevices() {
 		},
 		get system() {
 			return system;
+		},
+		get screen() {
+			return screen;
 		}
 	};
 }
